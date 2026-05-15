@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"runtime/debug"
 	"sync"
 	"time"
@@ -364,6 +365,7 @@ func (r *runner) Run(
 		execCancel()
 		return nil, err
 	}
+	log.Infof("[skill_graph_1] session state keys=%d, state=%v", len(sess.State), maps.Keys(sess.State))
 
 	ag, err := r.selectAgent(execCtx, ro)
 	if err != nil {
@@ -387,6 +389,8 @@ func (r *runner) Run(
 		agent.WithInvocationEventFilterKey(eventFilterKey),
 		agent.WithInvocationPlugins(r.pluginManager),
 	)
+	log.Infof("[skill_graph_2] session state keys=%d, state=%v", len(invocation.Session.State),
+		maps.Keys(invocation.Session.State))
 
 	handle, err := r.registerRun(
 		ro.RequestID,
@@ -454,6 +458,14 @@ func (r *runner) Run(
 	// by embedding it into the context. This is necessary for tools like
 	// transfer_to_agent that rely on agent.InvocationFromContext(ctx).
 	execCtx = agent.NewInvocationContext(execCtx, invocation)
+	inv, ok := agent.InvocationFromContext(execCtx)
+	if !ok || inv == nil || inv.Session == nil {
+		log.Warnf("[skill_graph_3] no invocation or session in context (ok=%v inv=%v session=%v), skip",
+			ok, inv != nil, inv != nil && inv.Session != nil)
+	} else {
+		log.Infof("[skill_graph_3] session state keys=%d, state=%v", len(inv.Session.State),
+			maps.Keys(inv.Session.State))
+	}
 
 	// Create flush channel and attach flusher before agent.Run to ensure cloned invocations inherit it.
 	flushChan := make(chan *flush.FlushRequest)
@@ -465,6 +477,15 @@ func (r *runner) Run(
 		return r.sessionService.AppendEvent(ctx, sess, e)
 	})
 	barrier.Enable(invocation)
+
+	inv, ok = agent.InvocationFromContext(execCtx)
+	if !ok || inv == nil || inv.Session == nil {
+		log.Warnf("[skill_graph_4] no invocation or session in context (ok=%v inv=%v session=%v), skip",
+			ok, inv != nil, inv != nil && inv.Session != nil)
+	} else {
+		log.Infof("[skill_graph_4] session state keys=%d, state=%v", len(inv.Session.State),
+			maps.Keys(inv.Session.State))
+	}
 
 	// Run the agent and get the event channel.
 	agentEventCh, err := agent.RunWithPlugins(execCtx, invocation, ag)
